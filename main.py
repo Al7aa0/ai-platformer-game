@@ -42,14 +42,17 @@ player_image = pygame.image.load("assets/images/alien.png").convert_alpha()
 player_image = pygame.transform.scale(player_image, (50, 50))
 # pre-make a flipped copy for when the player faces left, since the original image faces right
 player_image_flipped = pygame.transform.flip(player_image, True, False)
+
 # load the panther enemy's sprite the same way
 panther_image = pygame.image.load("assets/images/panther.png").convert_alpha()
-# resize it to match the panther's hitbox size (50x40, matching its rect in the enemy list below)
+# resize it a bit bigger than its hitbox, since the source image has extra empty space around it
 panther_image = pygame.transform.scale(panther_image, (100, 60))
 # a flipped copy for when the panther is patrolling toward the left side
 panther_image_flipped = pygame.transform.flip(panther_image, True, False)
+
 # yeti sprite (ice level chase enemy)
 yeti_image = pygame.image.load("assets/images/Yeti.png").convert_alpha()
+# made bigger than the hitbox on purpose, same reason as the panther above
 yeti_image = pygame.transform.scale(yeti_image, (110, 150))
 yeti_image_flipped = pygame.transform.flip(yeti_image, True, False)
 
@@ -66,15 +69,16 @@ boss_image = pygame.transform.scale(boss_image, (80, 100))
 coin_image = pygame.image.load("assets/images/Coin.png").convert_alpha()
 coin_image = pygame.transform.scale(coin_image, (50, 50))
 
-# reward item sprites
+# reward item sprites - one image per item, shown when picked up in each level
 vine_image = pygame.image.load("assets/images/Vine.png").convert_alpha()
 vine_image = pygame.transform.scale(vine_image, (60, 60))
 
 boots_image = pygame.image.load("assets/images/Boots.png").convert_alpha()
-boots_image = pygame.transform.scale(boots_image, (60,60))
+boots_image = pygame.transform.scale(boots_image, (60, 60))
 
 cloak_image = pygame.image.load("assets/images/Cloak.png").convert_alpha()
 cloak_image = pygame.transform.scale(cloak_image, (60, 60))
+
 
 def ask_ollama(prompt, model="llama3.2"):
     # sends a question (called a "prompt") to the AI and waits for its answer
@@ -310,7 +314,9 @@ class Player:
         punch_rect = self.get_punch_hitbox()
         if punch_rect:
             draw_punch = pygame.Rect(punch_rect.x - camera_x, punch_rect.y, punch_rect.width, punch_rect.height)
-            # draw a simple sword shape instead of a plain box: a blade plus a small handle
+
+            # instead of a plain colored box, draw a simple sword shape to represent the punch/slash
+            # the sword points in whichever direction the player is currently facing
             mid_y = draw_punch.y + draw_punch.height // 2
             if self.facing_right:
                 blade_points = [(draw_punch.x, mid_y - 4), (draw_punch.x + draw_punch.width - 10, mid_y - 10),
@@ -320,8 +326,8 @@ class Player:
                 blade_points = [(draw_punch.x + draw_punch.width, mid_y - 4), (draw_punch.x + 10, mid_y - 10),
                                 (draw_punch.x, mid_y), (draw_punch.x + 10, mid_y + 10),
                                 (draw_punch.x + draw_punch.width, mid_y + 4)]
-            pygame.draw.polygon(surface, (220, 220, 230), blade_points)   # silver blade
-            pygame.draw.polygon(surface, (120, 80, 40), blade_points, width=2)   # brown outline like a hilt edge
+            pygame.draw.polygon(surface, (220, 220, 230), blade_points)          # the silver blade shape
+            pygame.draw.polygon(surface, (120, 80, 40), blade_points, width=2)   # a brown outline around it
 
 
 # ======================================================
@@ -336,7 +342,7 @@ class Platform:
         self.is_thin_ice = False   # used elsewhere to check if this is breakable ice
         self.is_ice = is_ice       # whether standing here makes the player slide (slippery)
         self.color = color
-        self.texture = texture     # "grass", "ice", "sand", or None - adds a themed top strip
+        self.texture = texture     # "grass", "ice", "sand" - controls what pattern gets drawn on top
 
     def update(self):
         pass  # normal platforms don't need to do anything every frame, so this does nothing
@@ -346,6 +352,7 @@ class Platform:
         pygame.draw.rect(surface, self.color, draw_rect)
 
         # add a themed top strip so platforms don't look like flat plain blocks
+        # each level gets its own simple decoration instead of a real image, since this is the fast/no-art version
         if self.texture == "grass":
             top_strip = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, 6)
             pygame.draw.rect(surface, (90, 170, 70), top_strip)
@@ -356,14 +363,14 @@ class Platform:
         elif self.texture == "ice":
             top_strip = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, 5)
             pygame.draw.rect(surface, (220, 245, 255), top_strip)
-            # a few simple sparkle dots
+            # a few simple sparkle dots to make the ice look shiny
             for sparkle_x in range(draw_rect.x + 8, draw_rect.x + draw_rect.width - 8, 25):
                 pygame.draw.circle(surface, (255, 255, 255), (sparkle_x, draw_rect.y + 10), 2)
 
         elif self.texture == "sand":
             top_strip = pygame.Rect(draw_rect.x, draw_rect.y, draw_rect.width, 5)
             pygame.draw.rect(surface, (235, 200, 140), top_strip)
-            # a few small texture dots to look like sand grain clumps
+            # a few small dots to look like little clumps of sand
             for dot_x in range(draw_rect.x + 6, draw_rect.x + draw_rect.width - 6, 18):
                 pygame.draw.circle(surface, (200, 165, 100), (dot_x, draw_rect.y + 8), 1)
 
@@ -399,7 +406,9 @@ class BreakablePlatform:
         draw_rect = pygame.Rect(self.rect.x - camera_x, self.rect.y, self.rect.width, self.rect.height)
         pygame.draw.rect(surface, color, draw_rect)
 
-        # draw crack lines across the platform so it visually reads as "breakable", in every level
+        # draw a few crack lines across the middle of the platform, so it visually reads as
+        # "this is breakable" in every level, not just relying on the color change
+        # once cracking has started (timer > 0), the cracks turn white to stand out as a warning
         crack_color = (60, 40, 30) if self.timer <= 0 else (255, 255, 255)
         mid_x = draw_rect.x + draw_rect.width // 2
         mid_y = draw_rect.y + draw_rect.height // 2
@@ -450,6 +459,7 @@ def check_quicksand(player, zones):
 
 
 class Coin:
+    # a simple collectible, disappears once touched
     def __init__(self, x, y):
         self.rect = pygame.Rect(x, y, 24, 24)
         self.collected = False
@@ -474,20 +484,20 @@ class Checkpoint:
         pole_top = self.rect.y
         pole_bottom = self.rect.y + self.rect.height
 
-        # the pole
-        pygame.draw.line(surface, (90, 70, 50), (pole_x, pole_top), (pole_x, pole_bottom), 4)
-
-        # a triangular flag near the top of the pole
+        # draw the checkpoint as a little flag on a pole, instead of a plain colored rectangle
+        pygame.draw.line(surface, (90, 70, 50), (pole_x, pole_top), (pole_x, pole_bottom), 4)   # the pole
+        # a small triangular flag near the top of the pole
         flag_points = [(pole_x, pole_top), (pole_x + 30, pole_top + 10), (pole_x, pole_top + 20)]
         pygame.draw.polygon(surface, flag_color, flag_points)
 
 
 class RewardItem:
+    # a special item found once per level (Grapple Vine, Spike Boots, Sand Veil Cloak)
     def __init__(self, x, y, color, image=None):
         self.rect = pygame.Rect(x, y, 30, 30)
         self.collected = False
         self.color = color
-        self.image = image
+        self.image = image   # if given, this sprite is used instead of a plain colored box
 
     def draw(self, surface, camera_x):
         if self.collected:
@@ -517,16 +527,19 @@ class ParallaxLayer:
         r2 = pygame.Rect(shifted_x, HEIGHT - self.height_on_screen, WIDTH, self.height_on_screen)
         pygame.draw.rect(surface, self.color, r1)
         pygame.draw.rect(surface, self.color, r2)
-        
-def draw_sky_decorations(surface, camera_x, style, cloud_color, sun_color):
-    # draws a few simple decorative shapes in the sky to make backgrounds feel less flat
-    # "style" controls small differences between levels (jungle/ice/desert)
 
-    # a simple sun/moon circle in the top corner, barely moves (very far away, like sandstorm parallax)
+
+def draw_sky_decorations(surface, camera_x, style, cloud_color, sun_color):
+    # draws simple decorative shapes in the sky (sun, clouds, distant mountains) using only basic
+    # pygame shapes - no image files needed. this makes the flat colored backgrounds feel less empty.
+    # "style" tells us which level we're in, so colors and heights can differ slightly per level
+
+    # a sun/moon circle, barely moves as the camera scrolls (it's meant to feel very far away)
     sun_x = 700 - (camera_x * 0.05) % 200
     pygame.draw.circle(surface, sun_color, (int(sun_x), 80), 40)
 
-    # a few simple cloud shapes (made of overlapping circles), drifting slowly with the camera
+    # a handful of simple cloud shapes, each made of 3 overlapping ellipses so it looks like a puffy cloud
+    # these move a bit faster than the sun, but still much slower than the actual gameplay elements
     cloud_positions = [150, 500, 850, 1200, 1550]
     for base_x in cloud_positions:
         cloud_x = (base_x - camera_x * 0.15) % (WIDTH + 400) - 200
@@ -535,7 +548,8 @@ def draw_sky_decorations(surface, camera_x, style, cloud_color, sun_color):
         pygame.draw.ellipse(surface, cloud_color, (cloud_x + 25, cloud_y - 12, 70, 30))
         pygame.draw.ellipse(surface, cloud_color, (cloud_x + 50, cloud_y, 80, 28))
 
-    # a row of simple triangle "mountains" or "dunes" in the distance, moves a bit faster than clouds
+    # a row of simple triangle shapes acting as distant mountains or sand dunes
+    # these move faster than the clouds, giving a sense of layered distance
     mountain_positions = [100, 400, 700, 1000, 1300, 1600]
     for base_x in mountain_positions:
         mountain_x = (base_x - camera_x * 0.3) % (WIDTH + 300) - 150
@@ -551,15 +565,17 @@ def draw_sky_decorations(surface, camera_x, style, cloud_color, sun_color):
         points = [(mountain_x, HEIGHT - 250), (mountain_x + 100, HEIGHT - 250 - height), (mountain_x + 200, HEIGHT - 250)]
         pygame.draw.polygon(surface, color, points)
 
+
 def draw_level_door(surface, rect, solved):
-    # draws a simple door shape: colored panel, frame outline, and a doorknob
-    # green when solved (open/passable), brown/locked color when not yet solved
+    # draws a simple door shape at the level's exit: a colored panel, a frame outline, and a doorknob
+    # green means the puzzle is solved and the door is open, brown means it's still locked
     color = (90, 200, 90) if solved else (110, 75, 45)
     pygame.draw.rect(surface, color, rect)
-    pygame.draw.rect(surface, (50, 35, 20), rect, width=3)   # door frame outline
+    pygame.draw.rect(surface, (50, 35, 20), rect, width=3)   # the door's frame outline
     knob_x = rect.right - 10
     knob_y = rect.y + rect.height // 2
-    pygame.draw.circle(surface, (255, 215, 0), (knob_x, knob_y), 4)   # doorknob
+    pygame.draw.circle(surface, (255, 215, 0), (knob_x, knob_y), 4)   # a small doorknob
+
 
 def get_camera_x(player_rect, level_width):
     # works out how far everything should be shifted so the player appears centered on screen
@@ -578,6 +594,9 @@ def get_camera_x(player_rect, level_width):
 # ENEMIES
 # ======================================================
 class PatrolEnemy:
+    # an enemy that walks back and forth between two fixed points
+    # can optionally stay hidden until the player gets close (the jungle panther)
+    # also reused for the desert scorpions, just without the "hidden" behavior
     def __init__(self, x, y, w, h, patrol_left, patrol_right, speed, health, color, reveal_distance=None, image=None, image_flipped=None):
         self.rect = pygame.Rect(x, y, w, h)
         self.patrol_left = patrol_left
@@ -630,6 +649,8 @@ class PatrolEnemy:
 
 
 class ChaseEnemy:
+    # an enemy that actively walks toward the player once it notices them, and never stops chasing
+    # used for the ice level's yeti
     def __init__(self, x, y, w, h, speed, health, color, chase_distance, image=None, image_flipped=None):
         self.rect = pygame.Rect(x, y, w, h)
         self.speed = speed
@@ -663,12 +684,15 @@ class ChaseEnemy:
         draw_rect = pygame.Rect(self.rect.x - camera_x, self.rect.y, self.rect.width, self.rect.height)
         if self.image is not None:
             image_to_draw = self.image_flipped if self.facing_right else self.image
-            # shift the drawn image down a bit to remove the visual gap, without moving the actual hitbox
+            # the yeti's source image has the actual character positioned a bit differently than
+            # the hitbox expects, so we nudge the drawn picture up/down a little without touching
+            # the real hitbox - this way collisions still work correctly, only the visual shifts
             visual_offset_y = -45
             visual_rect = pygame.Rect(draw_rect.x, draw_rect.y + visual_offset_y, draw_rect.width, draw_rect.height)
             surface.blit(image_to_draw, visual_rect)
         else:
             pygame.draw.rect(surface, self.color, draw_rect)
+
 
 # ======================================================
 # AI PUZZLE
@@ -694,15 +718,16 @@ class AIPuzzle:
         self.hint_text = None
         self.hint_thread = None
 
-        # NEW: track how many wrong tries the player has made on the current riddle
+        # keeps track of how many times the player has typed a wrong answer for the current riddle
         self.wrong_attempts = 0
-        self.max_attempts_before_choices = 5
+        self.max_attempts_before_choices = 5   # after this many wrong tries, switch to multiple choice
 
-        # NEW: multiple choice mode, used once the player has failed too many times
-        self.choices = []          # list of 4 answer options shown as buttons
+        # multiple choice mode - kicks in once the player has struggled with typing for too long
+        self.choices = []          # will hold 4 answer options (1 correct, 3 wrong) once generated
         self.showing_choices = False
 
     def start(self):
+        # begin generating a new riddle, but only if it hasn't already been solved or already loading
         if self.solved or self.state != "idle":
             return
         self.state = "loading"
@@ -712,8 +737,9 @@ class AIPuzzle:
         self.thread.start()
 
     def _generate(self):
-        # NEW: prompt now asks for an easier, more logical riddle with a clearer connection
-        # between the clue and the answer, so it's less likely to feel unfair or ambiguous
+        # this runs on a background thread so the game doesn't freeze while waiting for the AI
+        # the prompt is written carefully to get riddles that are clever but still fair -
+        # not so vague that many answers could work, and not so simple that it feels boring
         prompt = (
             f"{self.theme_prompt} "
             "Write a riddle that fits this exact theme, using simple English a casual player can understand. "
@@ -727,19 +753,21 @@ class AIPuzzle:
         )
         try:
             raw_response = ask_ollama(prompt)
+            # clean up the AI's reply in case it wrapped the JSON in code fences even when told not to
             cleaned = raw_response.strip().replace("```json", "").replace("```", "").strip()
             data = json.loads(cleaned)
             self.riddle = data["riddle"]
             self.answer = data["answer"].strip().lower()
         except Exception:
+            # if the AI fails for any reason, fall back to a safe, fixed riddle instead of crashing
             self.error = "(AI unavailable, using fallback puzzle)"
             self.riddle = self.fallback_riddle
             self.answer = self.fallback_answer
         self.state = "waiting_input"
 
     def _generate_choices(self):
-        # NEW: asks the AI for 3 wrong-but-plausible answers to go alongside the real one,
-        # so we can show 4 options as a fallback after too many failed typed attempts
+        # asks the AI for 3 wrong-but-believable answers to pair with the real one
+        # this way, after too many failed typed attempts, we can show 4 clickable-style options instead
         prompt = (
             f'The correct answer to this riddle is "{self.answer}". '
             "Give me 3 other simple, single words that could plausibly be wrong answers to a similar riddle, "
@@ -752,15 +780,17 @@ class AIPuzzle:
             data = json.loads(cleaned)
             wrong_options = [w.strip().lower() for w in data["wrong_options"]][:3]
         except Exception:
-            # safe fallback wrong options if the AI call fails
+            # if this AI call fails, still show something reasonable instead of breaking the puzzle
             wrong_options = ["shadow", "wind", "stone"]
 
-        # combine the real answer with the 3 wrong ones, then shuffle so it's not always in the same spot
+        # mix the real answer in with the 3 wrong ones, then shuffle so the correct one
+        # isn't always sitting in the same spot in the list
         self.choices = wrong_options + [self.answer]
         random.shuffle(self.choices)
         self.showing_choices = True
 
     def request_hint(self):
+        # only allow requesting a hint while the puzzle is actively waiting for an answer
         if self.state != "waiting_input" or self.hint_loading:
             return
         self.hint_loading = True
@@ -768,7 +798,7 @@ class AIPuzzle:
         self.hint_thread.start()
 
     def _generate_hint(self):
-        # NEW: hint prompt now asks for something more concrete and direct, less abstract
+        # we tell the AI the real answer but instruct it not to say it outright, just point toward it
         prompt = (
             f'This is a riddle in a video game: "{self.riddle}" '
             f'The answer is "{self.answer}", but do NOT say the answer directly. '
@@ -782,9 +812,12 @@ class AIPuzzle:
         self.hint_loading = False
 
     def handle_key(self, event):
+        # handles the player typing an answer, one key press at a time
+        # once we've switched to multiple-choice mode, typing is ignored - number keys take over instead
         if self.state != "waiting_input" or self.showing_choices:
-            return   # ignore typing once we've switched to multiple-choice mode
+            return
         if event.key == pygame.K_RETURN:
+            # pressing Enter checks the typed answer, ignoring case and extra spacing
             if self.player_input.strip().lower() == self.answer:
                 self.result_message = "Correct! Door unlocked."
                 self.result_color = CORRECT_COLOR
@@ -793,7 +826,7 @@ class AIPuzzle:
             else:
                 self.wrong_attempts += 1
                 if self.wrong_attempts >= self.max_attempts_before_choices:
-                    # NEW: after 5 wrong tries, switch to multiple choice instead of free typing
+                    # too many wrong tries in a row - switch over to multiple choice instead of typing
                     self.result_message = "Still stuck? Pick from the choices below."
                     self.result_color = WRONG_COLOR
                     self._generate_choices()
@@ -805,19 +838,20 @@ class AIPuzzle:
         elif event.key == pygame.K_BACKSPACE:
             self.player_input = self.player_input[:-1]
         else:
-            # accept letters and spaces, since some answers are more than one word
+            # accept letters AND spaces now, since some answers are more than one word (like "a promise")
             if event.unicode.isalpha() or event.key == pygame.K_SPACE:
                 self.player_input += event.unicode
 
     def handle_choice_click(self, chosen_word):
-        # NEW: called when the player picks one of the 4 multiple choice options
+        # called when the player presses a number key (1-4) to pick one of the multiple choice options
         if chosen_word == self.answer:
             self.result_message = "Correct! Door unlocked."
             self.result_color = CORRECT_COLOR
             self.solved = True
             self.state = "success"
         else:
-            # NEW: picking wrong in multiple-choice mode generates a whole new riddle instead of just retrying
+            # picking the wrong option generates a brand new riddle instead of just letting them retry -
+            # this way multiple-choice mode isn't just easier, it's a real "fresh start" if truly stuck
             self.result_message = "Wrong choice - here's a new riddle."
             self.result_color = WRONG_COLOR
             self.showing_choices = False
@@ -839,6 +873,7 @@ class AIPuzzle:
             surface.blit(loading_text, (draw_x, draw_y))
             return
 
+        # the box is a bit taller when showing multiple choice, since there's more content to fit
         box_height = 260 if self.showing_choices else 190
         box_rect = pygame.Rect(draw_x - 10, draw_y - 10, 480, box_height)
         pygame.draw.rect(surface, (30, 30, 30), box_rect)
@@ -856,7 +891,7 @@ class AIPuzzle:
         content_y = riddle_y + len(lines) * 25 + 15
 
         if self.showing_choices:
-            # NEW: draw 4 clickable-looking boxes with the answer options, labeled 1-4
+            # draw each of the 4 answer options as its own little box, numbered 1 through 4
             self.choice_rects = []
             for i, choice in enumerate(self.choices):
                 choice_rect = pygame.Rect(draw_x, content_y + i * 35, 300, 30)
@@ -868,6 +903,7 @@ class AIPuzzle:
             hint = font.render("Press 1-4 to select your answer", True, (150, 150, 150))
             surface.blit(hint, (draw_x, hint_y))
         else:
+            # normal typing mode - draw the text box where the player's answer appears as they type
             pygame.draw.rect(surface, (80, 70, 50), (draw_x, content_y, 300, 30))
             surface.blit(font.render(self.player_input, True, WHITE_COLOR), (draw_x + 5, content_y + 5))
 
@@ -879,6 +915,8 @@ class AIPuzzle:
                 for i, line in enumerate(hint_lines):
                     surface.blit(font.render(line, True, (180, 220, 255)), (draw_x, hint_y + i * 22))
 
+        # the result message position shifts depending on whether choices are showing or not,
+        # since the content above it takes up a different amount of space in each mode
         if self.result_message:
             msg_y = content_y + (len(self.choices) * 35 + 40 if self.showing_choices else 90)
             surface.blit(font.render(self.result_message, True, self.result_color), (draw_x, msg_y))
@@ -896,8 +934,8 @@ class AIBoss:
         self.max_health = 10
         self.alive = True
 
-        # this is the ONLY list of attacks the AI is ever allowed to pick from
-        # we never let the AI invent new attacks - it only chooses among options we've already built
+        # this is the ONLY list of attacks the AI is ever allowed to choose from
+        # we never let the AI invent new attacks, only pick among ones we've already built
         self.available_attacks = ["ground_slam", "charge", "sand_throw", "ice_spikes"]
 
         # tracks what the boss is currently doing:
@@ -921,7 +959,7 @@ class AIBoss:
         self.thinking_thread.start()
 
     def _decide_attack(self, player):
-        # build a plain-text description of the current fight, so the AI has real information to work with
+        # describe the current battle situation to the AI in plain text, so it has real info to work with
         distance = abs(player.rect.centerx - self.rect.centerx)
         situation = (
             f"Player health: {player.health}/3. Distance from boss: {distance} pixels "
@@ -943,12 +981,10 @@ class AIBoss:
             data = json.loads(cleaned)
             chosen = data["attack"]
             # safety check: if the AI somehow returns something not in our list, pick randomly instead
-            # this protects the game from ever trying to use an attack that doesn't actually exist
             if chosen not in self.available_attacks:
                 chosen = random.choice(self.available_attacks)
         except Exception:
-            # if the AI call fails completely (Ollama not running, bad response, etc),
-            # the fight can still continue smoothly with a random attack instead of getting stuck
+            # if the AI call fails completely, still keep the fight going with a random pick
             chosen = random.choice(self.available_attacks)
 
         self.chosen_attack = chosen
@@ -966,10 +1002,9 @@ class AIBoss:
 
         # move through the boss's cycle of states, one step at a time
         if self.state == "idle":
-            self.start_thinking(player)   # begin deciding the next attack
+            self.start_thinking(player)
 
         elif self.state == "telegraphing":
-            # count up until the warning period ends, then actually perform the attack
             self.state_timer += 1
             if self.state_timer >= self.telegraph_duration:
                 self.state = "attacking"
@@ -977,39 +1012,33 @@ class AIBoss:
                 self._apply_attack_damage(player)
 
         elif self.state == "attacking":
-            # count up until the attack animation/moment is done, then move to resting
             self.state_timer += 1
             if self.state_timer >= self.attack_duration:
                 self.state = "cooldown"
                 self.state_timer = 0
 
         elif self.state == "cooldown":
-            # count up until the rest period ends, then go back to idle to decide again
             self.state_timer += 1
             if self.state_timer >= self.cooldown_duration:
                 self.state = "idle"
 
     def _apply_attack_damage(self, player):
-        # each attack type can be avoided in a different way, tied to the 3 reward items from the levels
+        # each attack type can be avoided in a different way, tied to the 3 reward items
         distance = abs(player.rect.centerx - self.rect.centerx)
 
         if self.chosen_attack == "ground_slam":
-            # only hits if close AND the player is standing on the ground (jumping avoids it)
             if distance < 150 and player.on_ground:
                 player.take_damage(1)
 
         elif self.chosen_attack == "charge":
-            # a rushing attack that covers a lot of distance, harder to simply run away from
             if distance < 400:
                 player.take_damage(1)
 
         elif self.chosen_attack == "sand_throw":
-            # ranged attack, blocked entirely if the player has the Sand Veil Cloak
             if not player.has_sand_veil_cloak:
                 player.take_damage(1)
 
         elif self.chosen_attack == "ice_spikes":
-            # spikes coming from the ground, blocked entirely if the player has the Spike Boots
             if not player.has_spike_boots:
                 player.take_damage(1)
 
@@ -1019,6 +1048,7 @@ class AIBoss:
 
         surface.blit(boss_image, self.rect)
 
+        # health bar above the boss
         bar_width = 200
         bar_x = self.rect.centerx - bar_width // 2
         bar_y = self.rect.top - 30
@@ -1033,19 +1063,25 @@ class AIBoss:
         elif self.state == "attacking":
             surface.blit(font.render(f"{self.chosen_attack}!", True, (255, 255, 0)), (self.rect.x - 20, self.rect.top - 55))
 
-            # draw a simple effect toward the left (where the player usually stands), based on attack type
-            progress = self.state_timer / self.attack_duration  # 0 to 1 across the attack's duration
+            # draw a simple flying effect toward the player, matching whichever attack is currently active
+            # "progress" goes from 0 to 1 across the attack's duration, so the effect visibly travels
+            progress = self.state_timer / self.attack_duration
             travel_x = self.rect.left - int(progress * 300)
 
             if self.chosen_attack == "ground_slam":
+                # an expanding ring on the ground, like a shockwave spreading outward
                 pygame.draw.circle(surface, (200, 100, 40), (self.rect.centerx, self.rect.bottom), int(10 + progress * 60), width=4)
             elif self.chosen_attack == "charge":
+                # a fast streak line showing the boss rushing forward
                 pygame.draw.line(surface, (255, 255, 255), (self.rect.left, self.rect.centery), (travel_x, self.rect.centery), 6)
             elif self.chosen_attack == "sand_throw":
+                # a small ball of sand flying toward the player
                 pygame.draw.circle(surface, (220, 180, 100), (travel_x, self.rect.centery), 12)
             elif self.chosen_attack == "ice_spikes":
+                # a spike shooting up from the ground, traveling toward the player
                 spike_x = self.rect.left - int(progress * 250)
                 pygame.draw.polygon(surface, (150, 220, 255), [(spike_x, self.rect.bottom), (spike_x + 10, self.rect.bottom - 30), (spike_x + 20, self.rect.bottom)])
+
 
 # ======================================================
 # LEVEL SETUP
@@ -1088,6 +1124,7 @@ jungle_coins = [Coin(x, y) for x, y in [(300, 430), (340, 430), (380, 430), (800
 jungle_checkpoints = [Checkpoint(1500, ground_y - 60)]
 
 # a tall solid door that blocks the path forward until the puzzle is solved
+# this stays invisible now - we draw a proper door shape at the exit instead, see draw_level_door
 jungle_door = pygame.Rect(2950, ground_y - 200, 5, 200)
 
 # the AI riddle puzzle for this level, with a jungle-themed prompt and a safe backup riddle
@@ -1236,8 +1273,8 @@ desert_reward = RewardItem(3080, ground_y - 60, (200, 100, 255), image=cloak_ima
 desert_exit = pygame.Rect(3300, ground_y - 80, 40, 80)
 desert_bg = [ParallaxLayer((245, 210, 150), 0.2, 320), ParallaxLayer((235, 195, 130), 0.5, 200)]
 
-# the x-range in the level where the sandstorm visual effect is active
-# VISIBILITY_RADIUS controls how big the clear-vision circle around the player is inside the fog
+# these two mark where the sandstorm used to be limited to a middle section - now unused since the
+# sandstorm covers the whole level, kept here only in case we ever want to bring back a limited zone
 SANDSTORM_START, SANDSTORM_END, VISIBILITY_RADIUS = 1300, 2300, 220
 
 # ---- BOSS ----
@@ -1285,6 +1322,7 @@ while running:
                         jungle_puzzle.start()
                 if event.key == pygame.K_h:
                     jungle_puzzle.request_hint()
+                # if the puzzle is showing multiple choice, number keys 1-4 pick an answer instead of typing
                 if jungle_puzzle.showing_choices:
                     for i, key_const in enumerate([pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4]):
                         if event.key == key_const and i < len(jungle_puzzle.choices):
@@ -1400,8 +1438,9 @@ while running:
 
         jungle_puzzle.draw(screen, camera_x)
 
-        # the invisible blocking door still exists for collision, just no longer drawn
-        # instead, the exit itself now LOOKS like the door, opening visually once solved
+        # the invisible blocking door (jungle_door) still exists purely for collision checking above -
+        # we no longer draw it separately. instead, the exit itself now visually LOOKS like a door,
+        # showing locked/brown or open/green depending on whether the puzzle has been solved
         exit_draw_rect = pygame.Rect(jungle_exit.x - camera_x, jungle_exit.y, jungle_exit.width, jungle_exit.height)
         draw_level_door(screen, exit_draw_rect, jungle_puzzle.solved)
 
@@ -1483,6 +1522,7 @@ while running:
         ice_puzzle.draw(screen, camera_x)
 
         ice_reward.draw(screen, camera_x)
+        # same idea as the jungle level - the exit itself is drawn as a proper door shape now
         exit_draw_rect = pygame.Rect(ice_exit.x - camera_x, ice_exit.y, ice_exit.width, ice_exit.height)
         draw_level_door(screen, exit_draw_rect, ice_puzzle.solved)
 
@@ -1565,7 +1605,7 @@ while running:
         desert_reward.draw(screen, camera_x)
         exit_draw_rect = pygame.Rect(desert_exit.x - camera_x, desert_exit.y, desert_exit.width, desert_exit.height)
         draw_level_door(screen, exit_draw_rect, desert_puzzle.solved)
-        
+
         for e in desert_enemies:
             e.draw(screen, camera_x)
 
@@ -1573,9 +1613,8 @@ while running:
 
         # ---- sandstorm visual effect ----
         # darkens the whole screen with a sand-colored overlay, except for a clear circle around the player
-        # this only happens inside the sandstorm zone, and only if the player hasn't found the cloak yet
-        # sandstorm covers the whole level, but turns off once the puzzle has started
-        # so the player can actually read the riddle clearly
+        # the fog now covers the entire desert level (not just a small section) so it's a real hazard
+        # throughout the level, but it turns off while the puzzle is open so the player can actually read it
         puzzle_active = desert_puzzle.state != "idle"
         if not player.has_sand_veil_cloak and not puzzle_active:
             fog = pygame.Surface((WIDTH, HEIGHT))
@@ -1599,8 +1638,10 @@ while running:
             player.vel_y = 0
             player.on_ground = True
         else:
-            player.on_ground = False
+            player.on_ground = False   # needed so jump timers below correctly know we're airborne
 
+        # the boss fight was missing these two calls before, which is why jumping never actually worked here -
+        # arming a jump (in player.jump()) only sets a timer, this is what actually triggers the jump itself
         player.update_jump_timers()
         player.try_consume_jump()
         player.update_timers()
